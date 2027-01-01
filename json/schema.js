@@ -79,7 +79,9 @@ dojox.json.schema._validate = function(/*Any*/instance,/*Object*/schema,/*Boolea
 		function checkType(type,value){
 			if(type){
 				if(typeof type == 'string' && type != 'any' &&
-						(type == 'null' ? value !== null : typeof value != type) &&
+						(type == 'null' ? value !== null : typeof value != type ||
+							// typeof is also 'object' for null and arrays
+							(type == 'object' && (value === null || value instanceof Array))) &&
 						!(value instanceof Array && type == 'array') &&
 						!(type == 'integer' && typeof value == 'number' && value%1===0)){
 					return [{property:path,message:(typeof value) + " value found, but a " + type + " is required"}];
@@ -130,16 +132,16 @@ dojox.json.schema._validate = function(/*Any*/instance,/*Object*/schema,/*Boolea
 					if(schema.minItems && value.length < schema.minItems){
 						addError("There must be a minimum of " + schema.minItems + " in the array");
 					}
-					if(schema.maxItems && value.length > schema.maxItems){
+					if(typeof schema.maxItems == 'number' && value.length > schema.maxItems){
 						addError("There must be a maximum of " + schema.maxItems + " in the array");
 					}
-				}else if(schema.properties){
-					errors.concat(checkObj(value,schema.properties,path,schema.additionalProperties));
+				}else{
+					checkProperties(value,schema,path);
 				}
 				if(schema.pattern && typeof value == 'string' && !value.match(schema.pattern)){
 					addError("does not match the regex pattern " + schema.pattern);
 				}
-				if(schema.maxLength && typeof value == 'string' && value.length > schema.maxLength){
+				if(typeof schema.maxLength == 'number' && typeof value == 'string' && value.length > schema.maxLength){
 					addError("may only be " + schema.maxLength + " characters long");
 				}
 				if(schema.minLength && typeof value == 'string' && value.length < schema.minLength){
@@ -153,23 +155,23 @@ dojox.json.schema._validate = function(/*Any*/instance,/*Object*/schema,/*Boolea
 						schema.maximum < value){
 					addError("must have a maximum value of " + schema.maximum);
 				}
-				if(schema['enum']){
-					var enumer = schema['enum'];
-					l = enumer.length;
-					var found;
-					for(var j = 0; j < l; j++){
-						if(enumer[j]===value){
-							found=1;
-							break;
-						}
-					}
-					if(!found){
-						addError("does not have a value in the enumeration " + enumer.join(", "));
-					}
-				}
 				if(typeof schema.maxDecimal == 'number' &&
 					(value.toString().match(new RegExp("\\.[0-9]{" + (schema.maxDecimal + 1) + ",}")))){
 					addError("may only have " + schema.maxDecimal + " digits of decimal places");
+				}
+			}
+			if(schema['enum']){
+				var enumer = schema['enum'];
+				l = enumer.length;
+				var found;
+				for(var j = 0; j < l; j++){
+					if(enumer[j]===value){
+						found=1;
+						break;
+					}
+				}
+				if(!found){
+					addError("does not have a value in the enumeration " + enumer.join(", "));
 				}
 			}
 		}
@@ -210,6 +212,35 @@ dojox.json.schema._validate = function(/*Any*/instance,/*Object*/schema,/*Boolea
 			}
 		}
 		return errors;
+	}
+	// the objects that are being validated, and their schemas
+	var unfinished = [];
+	// validate the properties of an object against properties and additionalProperties of a schema
+	function checkProperties(instance,schema,path){
+		var i, additionalProp = schema.additionalProperties;
+		// objects from dojox.json.ref can be circular
+		for(i = 0; i < unfinished.length; i++){
+			if(unfinished[i].instance === instance && unfinished[i].schema === schema){
+				return;
+			}
+		}
+		unfinished.push({instance:instance,schema:schema});
+		if(schema.properties){
+			checkObj(instance,schema.properties,path,additionalProp);
+		}else if(typeof instance == 'object' && (additionalProp || additionalProp === false) && additionalProp !== true){
+			for(i in instance){
+				// "__" prefixed properties are internal, see checkObj
+				if(hasOwn.call(instance, i) && !(i.charAt(0) == '_' && i.charAt(1) == '_')){
+					if(additionalProp === false){
+						errors.push({property:path,message:"The property " + i +
+								" is not defined in the schema and the schema does not allow additional properties"});
+					}else{
+						checkProp(instance[i],additionalProp,path,i);
+					}
+				}
+			}
+		}
+		unfinished.pop();
 	}
 	if(schema){
 		checkProp(instance,schema,'',_changing || '');

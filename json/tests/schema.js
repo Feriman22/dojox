@@ -87,7 +87,7 @@ var schemaForSchemas ={"description":"This is the JSON Schema for JSON Schemas."
      	"default":{}
      },
      "items":{
-     	"type":"object",
+     	"type":["object","array"],
      	"properties":{"$ref":"$.properties"},
      	"description":"When the value is an array, this indicates the schema to use to validate each item in an array",
 	"optional":true,
@@ -303,6 +303,66 @@ doh.register("dojox.validate.tests.jsonSchema",
 		doh.t(dojox.json.schema.validate({name:"a", toString:1}, schema).valid);
 		// a defined property named like an Object.prototype member is not an additional property
 		doh.t(dojox.json.schema.validate({toString:"a"}, {properties:{toString:{type:"string"}}, additionalProperties:{type:"number"}}).valid);
+	},
+	function objectRequiresObject(t){
+		var schema = {type:"object", properties:{name:{type:"string"}}, additionalProperties:false};
+		doh.t(dojox.json.schema.validate({name:"a"}, schema).valid);
+		doh.f(dojox.json.schema.validate({}, schema).valid);
+		// typeof is "object" for these too, but the properties were not checked
+		doh.f(dojox.json.schema.validate([], schema).valid);
+		doh.f(dojox.json.schema.validate([{extra:1}], schema).valid);
+		doh.f(dojox.json.schema.validate(null, schema).valid);
+		doh.f(dojox.json.schema.validate({o:[]}, {properties:{o:schema}}).valid);
+		doh.f(dojox.json.schema.validate({o:null}, {properties:{o:schema}}).valid);
+		doh.f(dojox.json.schema.checkPropertyChange(null, schema).valid);
+		// they can still be allowed by name
+		doh.t(dojox.json.schema.validate(null, {type:["object", "null"]}).valid);
+		doh.t(dojox.json.schema.validate([], {type:["object", "array"]}).valid);
+		doh.t(dojox.json.schema.validate(null, {}).valid);
+		doh.t(dojox.json.schema.validate([], {type:"any"}).valid);
+		// disallow uses the same types
+		doh.f(dojox.json.schema.validate({}, {disallow:"object"}).valid);
+		doh.t(dojox.json.schema.validate([], {disallow:"object"}).valid);
+		doh.f(dojox.json.schema.validate([], {disallow:"array"}).valid);
+	},
+	function additionalPropertiesWithoutProperties(t){
+		var schema = {type:"object", additionalProperties:{type:"integer"}};
+		doh.t(dojox.json.schema.validate({}, schema).valid);
+		doh.t(dojox.json.schema.validate({a:1, b:2}, schema).valid);
+		doh.f(dojox.json.schema.validate({a:1, b:"x"}, schema).valid);
+		doh.f(dojox.json.schema.validate({toString:"x"}, schema).valid);
+		doh.f(dojox.json.schema.validate({o:{a:"x"}}, {additionalProperties:schema}).valid);
+		doh.is("o.a", dojox.json.schema.validate({o:{a:"x"}}, {additionalProperties:schema}).errors[0].property);
+		doh.t(dojox.json.schema.validate({}, {additionalProperties:false}).valid);
+		doh.f(dojox.json.schema.validate({a:1}, {additionalProperties:false}).valid);
+		doh.t(dojox.json.schema.validate({a:1}, {additionalProperties:true}).valid);
+		// only objects have properties
+		doh.t(dojox.json.schema.validate("x", {type:["string", "object"], additionalProperties:false}).valid);
+		// "__" prefixed properties are internal
+		doh.t(dojox.json.schema.validate({__id:"x", __parent:{}}, schema).valid);
+		doh.t(dojox.json.schema.validate({__id:"x", __parent:{}}, {additionalProperties:false}).valid);
+	},
+	function additionalPropertiesCircular(t){
+		// dojox.json.ref creates such objects
+		var schema = {type:"object"}, instance = {};
+		schema.additionalProperties = schema;
+		instance.self = instance;
+		doh.t(dojox.json.schema.validate(instance, schema).valid);
+		instance.other = {a:1};
+		doh.f(dojox.json.schema.validate(instance, schema).valid);
+		doh.f(dojox.json.schema.validate(instance, {type:["string", schema]}).valid);
+	},
+	function enumNull(t){
+		doh.f(dojox.json.schema.validate(null, {"enum":["a", "b"]}).valid);
+		doh.f(dojox.json.schema.validate({n:null}, {properties:{n:{"enum":["a", "b"]}}}).valid);
+		doh.t(dojox.json.schema.validate(null, {"enum":["a", null]}).valid);
+		doh.t(dojox.json.schema.validate("a", {"enum":["a", null]}).valid);
+	},
+	function zeroLimits(t){
+		doh.t(dojox.json.schema.validate("", {maxLength:0}).valid);
+		doh.f(dojox.json.schema.validate("a", {maxLength:0}).valid);
+		doh.t(dojox.json.schema.validate([], {maxItems:0}).valid);
+		doh.f(dojox.json.schema.validate([1], {maxItems:0}).valid);
 	},
 	function invalidSchema(t){
 		var schema = {
